@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>전국 시·도별 택시 호출 수요 및 이동 경로 분석</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=291d9dd6bbab35cacfd3ccdfcde1b5f4&libraries=services"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --card: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #f43f5e;
+      --warn: #f59e0b;
+      --success: #10b981;
+      --border: #475569;
+    }
+    body.light {
+      --bg: #f1f5f9;
+      --panel: #ffffff;
+      --card: #f8fafc;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #0284c7;
+      --danger: #e11d48;
+      --warn: #d97706;
+      --success: #059669;
+      --border: #cbd5e1;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+    body { background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    header {
+      background: var(--panel); border-bottom: 1px solid var(--border);
+      padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
+    }
+    header h1 { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header-btns { display: flex; gap: 6px; flex-shrink: 0; }
+    button {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; font-weight: 600;
+    }
+    button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    select.region-select {
+      width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--accent);
+      background: var(--card); color: var(--text); font-size: 13px; font-weight: 700;
+    }
+    .search-row { display: flex; gap: 6px; margin-top: 6px; }
+    .search-row input {
+      flex: 1; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 12px;
+    }
+    .main { display: flex; flex: 1; overflow: hidden; }
+    .sidebar {
+      width: 370px; background: var(--panel); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow-y: auto; padding: 12px; gap: 12px; flex-shrink: 0;
+    }
+    .section-title { font-size: 12px; color: var(--muted); font-weight: 700; margin-bottom: 6px; }
+    .btn-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+    .spot-list { display: flex; flex-direction: column; gap: 8px; }
+    .spot-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; cursor: pointer; transition: 0.15s;
+    }
+    .spot-card:hover, .spot-card.selected { border-color: var(--accent); }
+    .spot-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 6px; }
+    .spot-name { font-size: 14px; font-weight: 700; }
+    .badge { font-size: 11px; padding: 2px 6px; border-radius: 4px; font-weight: 700; color: #fff; white-space: nowrap; }
+    .spot-desc { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    #map-wrap { flex: 1; position: relative; height: 100%; }
+    #map { width: 100%; height: 100%; z-index: 1; }
+    .error-banner {
+      display: none; position: absolute; top: 10px; left: 10px; right: 10px;
+      z-index: 999; background: rgba(15, 23, 42, 0.94); color: #fbbf24;
+      padding: 10px 12px; border-radius: 8px; font-size: 12px; border: 1px solid #fbbf24; line-height: 1.45;
+    }
+    .detail-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+    }
+    .chart-box { height: 145px; margin-top: 8px; }
+    .modal-bg {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65);
+      z-index: 2000; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      width: 100%; max-width: 380px; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .modal input, .modal select, .modal textarea {
+      width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 13px;
+    }
+    @media (max-width: 768px) {
+      .main { flex-direction: column-reverse; }
+      .sidebar { width: 100%; height: 50%; border-right: none; border-top: 1px solid var(--border); }
+      #map-wrap { height: 50%; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <h1>🚖 전국 택시 호출 수요 및 이동 경로 지도</h1>
+  <div class="header-btns">
+    <button onclick="openModal()">+ 거점 추가</button>
+    <button onclick="exportData()">내보내기</button>
+    <button onclick="toggleTheme()">테마</button>
+  </div>
+</header>
+
+<div class="main">
+  <aside class="sidebar">
+    <div>
+      <div class="section-title">1. 전국 권역 · 시/도 선택 및 지역 검색</div>
+      <select id="region-select" class="region-select" onchange="changeRegion(this.value)">
+        <option value="all_kr">🇰🇷 전국 한눈에 보기 (주요 광역 거점)</option>
+        <option value="ilsan" selected>경기 북부 · 고양 일산 / 파주 / 김포</option>
+        <option value="seoul">서울특별시 (강남·홍대·여의도·김포공항 등)</option>
+        <option value="gyeonggi_south">경기 남부 · 성남(판교)·수원·용인·화성</option>
+        <option value="incheon">인천광역시 (송도·부평·구월·인천공항)</option>
+        <option value="busan">부산광역시 (서면·해운대·부산역·광안리)</option>
+        <option value="daegu">대구광역시 (동성로·동대구역·수성구)</option>
+        <option value="daejeon">대전광역시 (둔산동·대전역·유성온천)</option>
+        <option value="gwangju">광주광역시 (상무지구·유스퀘어·첨단)</option>
+        <option value="ulsan">울산광역시 (삼산동·성남동·울산역)</option>
+        <option value="sejong">세종특별자치시 (나성동·정부청사·오송역)</option>
+        <option value="gangwon">강원특별자치도 (춘천·원주·강릉·속초)</option>
+        <option value="chungbuk">충청북도 (청주 하복대·충주·오송)</option>
+        <option value="chungnam">충청남도 (천안 두정·아산역·서산)</option>
+        <option value="jeonbuk">전북특별자치도 (전주 객사·신시가지·익산역)</option>
+        <option value="jeonnam">전라남도 (순천·여수 해양공원·목포)</option>
+        <option value="gyeongbuk">경상북도 (포항 영일대·구미·경주)</option>
+        <option value="gyeongnam">경상남도 (창원 상남동·김해·진주)</option>
+        <option value="jeju">제주특별자치도 (제주시청·연동·제주공항·서귀포)</option>
+      </select>
+      <div class="search-row">
+        <input id="place-query" placeholder="동네·역·터미널 검색 (예: 해운대역, 판교역, 전주역)" onkeydown="if(event.key==='Enter') searchPlace()" />
+        <button class="primary" onclick="searchPlace()">이동</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">2. 시간대 선택</div>
+      <div class="btn-wrap" id="time-filters">
+        <button data-time="all" class="active">전체 시간</button>
+        <button data-time="dawn">이른 새벽(04~06:30)</button>
+        <button data-time="morning">오전 출근(07~09:30)</button>
+        <button data-time="day">주간·낮(10~17)</button>
+        <button data-time="evening">저녁·퇴근(18~21:30)</button>
+        <button data-time="night">심야·막차(22~02:30)</button>
+      </div>
+    </div>
+
+    <div id="detail-panel" class="detail-box">
+      <div class="section-title">선택 거점 현장 공략 및 목적지 비중</div>
+      <div id="detail-text" style="font-size:12px; line-height:1.5;">지도나 목록에서 거점을 선택하면 상세 공략 팁과 이동 비중 차트가 표시됩니다.</div>
+      <div class="chart-box"><canvas id="destChart"></canvas></div>
+    </div>
+
+    <div>
+      <div class="section-title" style="display:flex;justify-content:space-between;">
+        <span id="list-header">추천 호출 거점 목록</span>
+        <span style="cursor:pointer;text-decoration:underline;" onclick="resetCustom()">초기화</span>
+      </div>
+      <div class="spot-list" id="spot-list"></div>
+    </div>
+  </aside>
+
+  <div id="map-wrap">
+    <div id="error-banner" class="error-banner"></div>
+    <div id="map"></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-bg">
+  <div class="modal">
+    <strong style="font-size:15px;">나만의 호출 거점 추가 (현재 지도 중심/입력좌표)</strong>
+    <input id="m-name" placeholder="거점명 (예: 서면역 1번출구, 판교역 광장)" />
+    <select id="m-region">
+      <option value="ilsan">경기 북부(일산·파주·김포)</option>
+      <option value="seoul">서울특별시</option>
+      <option value="gyeonggi_south">경기 남부</option>
+      <option value="incheon">인천광역시</option>
+      <option value="busan">부산광역시</option>
+      <option value="daegu">대구광역시</option>
+      <option value="daejeon">대전광역시</option>
+      <option value="gwangju">광주광역시</option>
+      <option value="ulsan">울산광역시</option>
+      <option value="sejong">세종특별자치시</option>
+      <option value="gangwon">강원특별자치도</option>
+      <option value="chungbuk">충청북도</option>
+      <option value="chungnam">충청남도</option>
+      <option value="jeonbuk">전북특별자치도</option>
+      <option value="jeonnam">전라남도</option>
+      <option value="gyeongbuk">경상북도</option>
+      <option value="gyeongnam">경상남도</option>
+      <option value="jeju">제주특별자치도</option>
+    </select>
+    <select id="m-time">
+      <option value="night">심야·막차(22~02:30)</option>
+      <option value="morning">오전 출근(07~09:30)</option>
+      <option value="evening">저녁·퇴근(18~21:30)</option>
+      <option value="day">주간·낮(10~17)</option>
+      <option value="dawn">이른 새벽(04~06:30)</option>
+    </select>
+    <input id="m-lat" placeholder="위도 (비워두면 현재 지도 중심)" />
+    <input id="m-lng" placeholder="경도 (비워두면 현재 지도 중심)" />
+    <textarea id="m-tip" rows="2" placeholder="현장 대기 포인트 및 공략 메모"></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button onclick="closeModal()">취소</button>
+      <button class="primary" onclick="saveSpot()">저장</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const REGIONS = {
+  all_kr: { name: "대한민국 전국", lat: 36.3504, lng: 127.8500, level: 13 },
+  ilsan: { name: "고양 일산 · 파주 · 김포", lat: 37.6650, lng: 126.7680, level: 7 },
+  seoul: { name: "서울특별시", lat: 37.5326, lng: 126.9900, level: 8 },
+  gyeonggi_south: { name: "경기 남부(판교·수원·용인)", lat: 37.3300, lng: 127.0800, level: 9 },
+  incheon: { name: "인천광역시", lat: 37.4563, lng: 126.7052, level: 8 },
+  busan: { name: "부산광역시", lat: 35.1631, lng: 129.0630, level: 8 },
+  daegu: { name: "대구광역시", lat: 35.8714, lng: 128.6014, level: 8 },
+  daejeon: { name: "대전광역시", lat: 36.3504, lng: 127.3845, level: 8 },
+  gwangju: { name: "광주광역시", lat: 35.1595, lng: 126.8526, level: 8 },
+  ulsan: { name: "울산광역시", lat: 35.5384, lng: 129.3114, level: 8 },
+  sejong: { name: "세종특별자치시", lat: 36.4800, lng: 127.2890, level: 8 },
+  gangwon: { name: "강원특별자치도", lat: 37.7519, lng: 128.3500, level: 10 },
+  chungbuk: { name: "충청북도", lat: 36.6424, lng: 127.4890, level: 9 },
+  chungnam: { name: "충청남도", lat: 36.8151, lng: 127.1139, level: 9 },
+  jeonbuk: { name: "전북특별자치도", lat: 35.8242, lng: 127.1480, level: 9 },
+  jeonnam: { name: "전라남도", lat: 34.8679, lng: 126.9910, level: 10 },
+  gyeongbuk: { name: "경상북도", lat: 36.0190, lng: 128.9000, level: 10 },
+  gyeongnam: { name: "경상남도", lat: 35.2279, lng: 128.6811, level: 9 },
+  jeju: { name: "제주특별자치도", lat: 33.3890, lng: 126.5500, level: 10 }
+};
+
+const DEFAULT_SPOTS = [
+  // 경기 북부 (일산·파주·김포)
+  {
+    id: 101, region: "ilsan", name: "정발산역 (라페스타·웨스턴돔)", time: "night",
+    lat: 37.6596, lng: 126.7734, score: "최상", color: "#f43f5e", radius: 480,
+    desc: "일산 최대 유흥·회식 상권. 심야 김포·파주 방면 중장거리 호출 집중",
+    tip: "중앙로 버스정류장 인근 및 웨스턴돔 외곽 도로변 대기 유리. 목·금 23:00~01:30 피크.",
+    ratios: [35, 30, 15, 20],
+    routes: [
+      { label: "김포 한강신도시(일산대교 경유)", info: "약 14km / 20분 / 예상 19,500원(심야)+통행료", coords: [[37.6596,126.7734],[37.6480,126.7450],[37.6370,126.7160],[37.6445,126.6710]] },
+      { label: "파주 운정 야당·한빛마을", info: "약 9.5km / 16분 / 예상 14,800원(심야)", coords: [[37.6596,126.7734],[37.6761,126.7475],[37.7120,126.7610]] }
+    ]
+  },
+  {
+    id: 102, region: "ilsan", name: "대화역 (3호선 종점·환승거점)", time: "night",
+    lat: 37.6761, lng: 126.7475, score: "최상", color: "#f43f5e", radius: 420,
+    desc: "막차 종료 후 파주 운정·금촌행 환승 승객 호출 쏠림 최대 거점",
+    tip: "1·2·3번 출구 앞 광역버스 정류장 후면 대기. 23:40~01:20 파주행 연속 배차.",
+    ratios: [55, 20, 10, 15],
+    routes: [
+      { label: "파주 운정신도시(경의로 직선)", info: "약 7.5km / 12분 / 예상 12,200원(심야)", coords: [[37.6761,126.7475],[37.6940,126.7580],[37.7135,126.7620]] },
+      { label: "파주 금촌역 방면", info: "약 13.5km / 22분 / 예상 18,900원(심야)", coords: [[37.6761,126.7475],[37.7135,126.7620],[37.7660,126.7745]] }
+    ]
+  },
+  {
+    id: 103, region: "ilsan", name: "백석역 · 고양종합터미널", time: "night",
+    lat: 37.6431, lng: 126.7878, score: "상", color: "#f59e0b", radius: 380,
+    desc: "이산포IC·일산대교 진입 최단 거점, 김포 사우·풍무·장기 방면 다수",
+    tip: "백석역 먹자골목 입구 및 터미널 하차장 주변. 일산대교 방면 회전이 빠름.",
+    ratios: [15, 10, 50, 25],
+    routes: [
+      { label: "일산대교 → 김포 풍무·사우동", info: "약 11km / 16분 / 예상 16,200원(심야)+통행료", coords: [[37.6431,126.7878],[37.6380,126.7400],[37.6370,126.7160],[37.6190,126.7150]] }
+    ]
+  },
+  {
+    id: 104, region: "ilsan", name: "식사동 위시티 · 풍동 단지", time: "morning",
+    lat: 37.6775, lng: 126.8130, score: "최상", color: "#10b981", radius: 450,
+    desc: "출근 시간대(07:00~09:00) GTX 킨텍스·대곡역 및 정발산역 연계 호출 폭증",
+    tip: "단지 정문 인근 대기 시 단거리 연속 회전 가능.",
+    ratios: [5, 5, 5, 85],
+    routes: [{ label: "식사동 → 대곡역(GTX-A)", info: "약 6.2km / 13분 / 예상 9,400원", coords: [[37.6775,126.8130],[37.6550,126.8100],[37.6318,126.8110]] }]
+  },
+  {
+    id: 105, region: "ilsan", name: "킨텍스 · GTX 킨텍스역", time: "day",
+    lat: 37.6688, lng: 126.7458, score: "상", color: "#38bdf8", radius: 460,
+    desc: "박람회·공연 종료 시점(16~18시, 21~22시) 일시적 대규모 호출 발생",
+    tip: "제1·2전시장 택시 승강장 및 GTX 출구 앞 대기.",
+    ratios: [25, 10, 20, 45], routes: []
+  },
+
+  // 서울특별시
+  {
+    id: 201, region: "seoul", name: "강남역 ~ 신논현역 일대", time: "night",
+    lat: 37.4980, lng: 127.0276, score: "최상", color: "#f43f5e", radius: 550,
+    desc: "서울 최상위 심야 호출 밀집지. 수도권 전역 장거리 귀가 호출 폭증",
+    tip: "강남대로변 주정차 단속 주의, 이면도로 합류 지점 및 1·9·10번 출구 인근 공략.",
+    ratios: [30, 35, 20, 15],
+    routes: [{ label: "강남역 → 분당·판교 방면", info: "약 15km / 22분 / 예상 21,000원(심야)", coords: [[37.4980,127.0276],[37.4600,127.0400],[37.3947,127.1112]] }]
+  },
+  {
+    id: 202, region: "seoul", name: "홍대입구역 · 합정 · 연남동", time: "night",
+    lat: 37.5575, lng: 126.9245, score: "최상", color: "#f43f5e", radius: 500,
+    desc: "주말·평일 밤 젊은 층 및 관광객 호출 집중. 일산·김포·인천 방면 서북권 연결 거점",
+    tip: "연남동 골목 진입보다 양화로 대로변 및 합정역 교차로 방면 대기가 회전 빠름.",
+    ratios: [35, 25, 20, 20],
+    routes: [{ label: "홍대입구 → 일산(자유로/강변북로)", info: "약 22km / 26분 / 예상 26,500원(심야)", coords: [[37.5575,126.9245],[37.5750,126.8850],[37.6596,126.7734]] }]
+  },
+  {
+    id: 203, region: "seoul", name: "여의도 (IFC · 더현대 · 금융가)", time: "evening",
+    lat: 37.5255, lng: 126.9255, score: "상", color: "#f59e0b", radius: 480,
+    desc: "평일 퇴근(18~20시) 및 저녁 회식 후(21~23시) 여의나루·여의도역 주변 호출 집중",
+    tip: "여의대로 및 국제금융로 빌딩 정문 앞, 올림픽대로 진입 동선 확보 유리.",
+    ratios: [20, 30, 25, 25], routes: []
+  },
+  {
+    id: 204, region: "seoul", name: "김포공항 · 마곡나루역", time: "day",
+    lat: 37.5655, lng: 126.8013, score: "최상", color: "#38bdf8", radius: 550,
+    desc: "국내선·국제선 도착 직후 캐리어 승객 및 마곡 R&D 단지 비즈니스 호출",
+    tip: "공항 택시 승강장 대기 또는 마곡나루역·발산역 상권 연계 운영.",
+    ratios: [35, 30, 20, 15], routes: []
+  },
+
+  // 경기 남부
+  {
+    id: 301, region: "gyeonggi_south", name: "판교역 · 테크노밸리", time: "evening",
+    lat: 37.3947, lng: 127.1112, score: "최상", color: "#f43f5e", radius: 500,
+    desc: "수도권 단일 업무지구 중 퇴근 시간 서울·분당·용인 방면 호출 최상위 거점",
+    tip: "18:30~21:00 테크노밸리 삼환하이펙스·유스페이스 주변 및 판교역 북측 광장 집중.",
+    ratios: [40, 25, 20, 15], routes: []
+  },
+  {
+    id: 302, region: "gyeonggi_south", name: "수원역 · 인계동 중심상권", time: "night",
+    lat: 37.2659, lng: 127.0001, score: "최상", color: "#f43f5e", radius: 500,
+    desc: "경기 남부 최대 환승·유흥 거점. 동탄·영통·병점·화성 방면 심야 호출 집중",
+    tip: "수원역 로데오거리 외곽 및 인계동 나혜석거리 인근 대로변 대기 유리.",
+    ratios: [30, 30, 20, 20], routes: []
+  },
+
+  // 인천광역시
+  {
+    id: 401, region: "incheon", name: "부평역 · 구월동 로데오", time: "night",
+    lat: 37.4895, lng: 126.7245, score: "최상", color: "#f43f5e", radius: 480,
+    desc: "인천 최대 유흥·환승 상권. 부천·계양·서구 청라 방면 심야 귀가 호출 폭증",
+    tip: "부평역 북광장 대로변 및 구월동 예술회관역 인근 상가 외곽 대기.",
+    ratios: [35, 25, 20, 20], routes: []
+  },
+  {
+    id: 402, region: "incheon", name: "인천국제공항 (T1·T2) · 송도", time: "dawn",
+    lat: 37.4492, lng: 126.4512, score: "최상", color: "#38bdf8", radius: 650,
+    desc: "새벽·야간 입출국장 장거리 수도권 호출 및 송도 국제업무지구 비즈니스 수요",
+    tip: "공항 여객터미널 승차대 및 송도 센트럴파크·테크노파크역 인근 활용.",
+    ratios: [45, 25, 15, 15], routes: []
+  },
+
+  // 부산광역시
+  {
+    id: 501, region: "busan", name: "서면역 · 서면1번가", time: "night",
+    lat: 35.1578, lng: 129.0600, score: "최상", color: "#f43f5e", radius: 500,
+    desc: "부산 중심 상권·교통 요충지. 동래·해운대·사상·남포 방면 전 방향 심야 호출 집중",
+    tip: "중앙대로 및 부전도서관 방면 대로변에서 대기 시 배차 효율 높음.",
+    ratios: [30, 25, 25, 20], routes: []
+  },
+  {
+    id: 502, region: "busan", name: "해운대 · 광안리 · 부산역", time: "day",
+    lat: 35.1631, lng: 129.1636, score: "최상", color: "#38bdf8", radius: 550,
+    desc: "KTX 부산역 도착 관광객과 해운대·광안리 해변 상권 이동 호출 상시 발생",
+    tip: "구남로 입구, 해운대역 인근 및 부산역 택시 승강장 회전 빠름.",
+    ratios: [35, 30, 20, 15], routes: []
+  },
+
+  // 대구광역시
+  {
+    id: 601, region: "daegu", name: "동성로 · 반월당 · 동대구역", time: "night",
+    lat: 35.8691, lng: 128.5945, score: "최상", color: "#f43f5e", radius: 500,
+    desc: "대구 최대 번화가와 복합환승센터(KTX). 수성구·달서구·칠곡 방면 귀가 호출 집중",
+    tip: "중앙대로·달구벌대로 교차로 인근 및 동대구역 광장 승강장 공략.",
+    ratios: [35, 25, 20, 20], routes: []
+  },
+
+  // 대전광역시
+  {
+    id: 701, region: "daejeon", name: "둔산동 타임월드 · 대전역", time: "night",
+    lat: 36.3518, lng: 127.3782, score: "최상", color: "#f43f5e", radius: 480,
+    desc: "대전 최대 먹자·업무 상권 및 KTX 허브. 유성·세종·관저 방면 중장거리 호출 다수",
+    tip: "둔산로 갤러리아 주변 이면도로 외곽 및 대전역 서광장 대기 유리.",
+    ratios: [30, 30, 20, 20], routes: []
+  },
+
+  // 광주광역시
+  {
+    id: 801, region: "gwangju", name: "상무지구 · 유스퀘어(광천터미널)", time: "night",
+    lat: 35.1532, lng: 126.8514, score: "최상", color: "#f43f5e", radius: 480,
+    desc: "광주 대표 유흥·업무지구 및 호남권 최대 버스터미널. 첨단·수완지구 귀가 호출 집중",
+    tip: "상무중앙로 대로변 및 유스퀘어 택시 승강장 인근 회전 우수.",
+    ratios: [35, 30, 20, 15], routes: []
+  },
+
+  // 울산광역시
+  {
+    id: 901, region: "ulsan", name: "삼산동 · 달동 중심상권", time: "night",
+    lat: 35.5396, lng: 129.3388, score: "최상", color: "#f43f5e", radius: 460,
+    desc: "울산 최대 백화점·먹자골목 밀집지. 북구·동구·언양(KTX울산역) 방면 호출 집중",
+    tip: "삼산로·번영로 사거리 인근 대기 시 외곽 공단·주거지 장거리 배차 유리.",
+    ratios: [30, 30, 20, 20], routes: []
+  },
+
+  // 세종특별자치시
+  {
+    id: 1001, region: "sejong", name: "나성동 먹자골목 · 정부세종청사", time: "evening",
+    lat: 36.4852, lng: 127.2615, score: "상", color: "#f59e0b", radius: 450,
+    desc: "청사 퇴근 및 나성동 상권 회식 수요, 오송역(KTX) 연계 호출 집중",
+    tip: "나성동 중심상업지구 대로변 및 어진동 청사 인근 대기.",
+    ratios: [40, 25, 20, 15], routes: []
+  },
+
+  // 강원특별자치도
+  {
+    id: 1101, region: "gangwon", name: "강릉역 · 춘천 명동 · 원주 단계동", time: "night",
+    lat: 37.7642, lng: 128.9015, score: "상", color: "#f59e0b", radius: 500,
+    desc: "KTX 강릉역·경포해변 관광 수요 및 원주 단계동·춘천 애막골 심야 호출",
+    tip: "강릉역 광장 및 원주 단계동 장미공원 주변 상권 대기 유리.",
+    ratios: [35, 25, 20, 20], routes: []
+  },
+
+  // 충청북도
+  {
+    id: 1201, region: "chungbuk", name: "청주 하복대 · 충북대 · 오송역", time: "night",
+    lat: 36.6358, lng: 127.4325, score: "최상", color: "#f43f5e", radius: 480,
+    desc: "청주 최대 유흥상권(하복대·율량동) 및 KTX 오송역 환승 호출 집중",
+    tip: "복대동 가로수로 인근 및 오송역 택시 승강장 회전 빠름.",
+    ratios: [35, 25, 20, 20], routes: []
+  },
+
+  // 충청남도
+  {
+    id: 1301, region: "chungnam", name: "천안 두정동 · 천안아산역", time: "night",
+    lat: 36.8335, lng: 127.1388, score: "최상", color: "#f43f5e", radius: 500,
+    desc: "천안 최대 먹자골목(두정동)과 KTX 천안아산역·배방·탕정 방면 호출 집중",
+    tip: "두정역 사거리 주변 및 천안아산역 동측 광장 승강장 공략.",
+    ratios: [35, 30, 20, 15], routes: []
+  },
+
+  // 전북특별자치도
+  {
+    id: 1401, region: "jeonbuk", name: "전주 신시가지 · 객사 · 전주역", time: "night",
+    lat: 35.8165, lng: 127.1085, score: "최상", color: "#f43f5e", radius: 480,
+    desc: "전북 최대 유흥·업무지구(효자동 신시가지) 및 한옥마을·전주역 관광 호출",
+    tip: "도청 인근 신시가지 외곽 대로변 및 한옥마을 공영주차장 인근 대기.",
+    ratios: [35, 25, 20, 20], routes: []
+  },
+
+  // 전라남도
+  {
+    id: 1501, region: "jeonnam", name: "여수 해양공원 · 순천 조례동 · 목포", time: "night",
+    lat: 34.7395, lng: 127.7358, score: "상", color: "#f59e0b", radius: 500,
+    desc: "여수 밤바다·엑스포역 관광객 이동 및 순천 조례동·연향동 심야 귀가 호출",
+    tip: "여수 이순신광장·여수엑스포역, 순천 조례호수공원 인근 대기 유리.",
+    ratios: [35, 25, 20, 20], routes: []
+  },
+
+  // 경상북도
+  {
+    id: 1601, region: "gyeongbuk", name: "포항 영일대·쌍사 · 구미 인동 · 경주", time: "night",
+    lat: 36.0565, lng: 129.3782, score: "상", color: "#f59e0b", radius: 500,
+    desc: "포항 쌍용사거리·영일대, 구미 인동·원평동 상권, 신경주역·황리단길 호출 집중",
+    tip: "포항 쌍사 외곽 대로변 및 경주 황리단길 입구 승하차 구역 활용.",
+    ratios: [35, 25, 20, 20], routes: []
+  },
+
+  // 경상남도
+  {
+    id: 1701, region: "gyeongnam", name: "창원 상남동 · 김해 내외동 · 진주", time: "night",
+    lat: 35.2225, lng: 128.6815, score: "최상", color: "#f43f5e", radius: 500,
+    desc: "경남 최대 유흥상권 창원 상남동 및 마산 합성동·김해 내외동 심야 귀가 호출",
+    tip: "상남분수광장 외곽 중앙대로변 및 창원중앙역 연계 대기 유리.",
+    ratios: [35, 30, 20, 15], routes: []
+  },
+
+  // 제주특별자치도
+  {
+    id: 1801, region: "jeju", name: "제주시청 · 연동 누웨마루 · 제주공항", time: "night",
+    lat: 33.4865, lng: 126.4895, score: "최상", color: "#f43f5e", radius: 520,
+    desc: "제주공항 입도객 및 연동·노형동·제주시청 대학가 심야 호출 집중",
+    tip: "제주시청 광양사거리 및 연동 신제주로터리 인근, 공항 택시 승강장 활용.",
+    ratios: [40, 25, 20, 15], routes: []
+  }
+];
+
+let spots = JSON.parse(localStorage.getItem("kr_taxi_spots_v2") || "null") || [...DEFAULT_SPOTS];
+let curRegion = "ilsan";
+let curTime = "all";
+let map = null;
+let geocoder = null;
+let ps = null;
+let overlays = [];
+let activeInfoWindow = null;
+let chartInstance = null;
+
+function initMap() {
+  const banner = document.getElementById("error-banner");
+  if (!window.kakao || !window.kakao.maps) {
+    banner.style.display = "block";
+    banner.innerHTML = "⚠️ 카카오맵 스크립트를 불러오지 못했습니다. 카카오 디벨로퍼스에서 <b>카카오맵 활성화(ON)</b> 및 <b>Web 플랫폼 도메인</b> 등록 상태를 확인해 주세요.";
+    renderListOnly();
+    return;
+  }
+
+  try {
+    const initReg = REGIONS[curRegion];
+    map = new kakao.maps.Map(document.getElementById("map"), {
+      center: new kakao.maps.LatLng(initReg.lat, initReg.lng),
+      level: initReg.level
+    });
+    map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.TOPLEFT);
+    if (kakao.maps.services) {
+      ps = new kakao.maps.services.Places();
+      geocoder = new kakao.maps.services.Geocoder();
+    }
+    render();
+  } catch (e) {
+    banner.style.display = "block";
+    banner.innerHTML = "⚠️ 지도 초기화 오류: " + e.message;
+    renderListOnly();
+  }
+}
+
+function changeRegion(regionKey) {
+  curRegion = regionKey;
+  const reg = REGIONS[regionKey];
+  if (map && reg) {
+    map.setCenter(new kakao.maps.LatLng(reg.lat, reg.lng));
+    map.setLevel(reg.level);
+  }
+  const modalReg = document.getElementById("m-region");
+  if (modalReg && regionKey !== "all_kr") modalReg.value = regionKey;
+  render();
+}
+
+function searchPlace() {
+  const q = document.getElementById("place-query").value.trim();
+  if (!q) return alert("검색할 동네, 역, 터미널 이름을 입력해 주세요.");
+  if (!ps) return alert("장소 검색 서비스가 아직 준비되지 않았습니다.");
+
+  ps.keywordSearch(q, function(data, status) {
+    if (status === kakao.maps.services.Status.OK && data.length > 0) {
+      const top = data[0];
+      const pos = new kakao.maps.LatLng(top.y, top.x);
+      map.setCenter(pos);
+      map.setLevel(5);
+
+      if (activeInfoWindow) activeInfoWindow.close();
+      const marker = new kakao.maps.Marker({ position: pos });
+      marker.setMap(map);
+      overlays.push(marker);
+
+      const iw = new kakao.maps.InfoWindow({
+        content: `<div style="padding:8px 10px;color:#0f172a;font-size:12px;"><b>📍 ${top.place_name}</b><br>${top.road_address_name || top.address_name}</div>`,
+        removable: true
+      });
+      iw.open(map, marker);
+      activeInfoWindow = iw;
+    } else {
+      alert("검색 결과를 찾지 못했습니다. 다른 키워드(예: 해운대역, 판교역)로 다시 검색해 보세요.");
+    }
+  });
+}
+
+function clearOverlays() {
+  overlays.forEach(o => o.setMap(null));
+  overlays = [];
+  if (activeInfoWindow) {
+    activeInfoWindow.close();
+    activeInfoWindow = null;
+  }
+}
+
+function getFilteredSpots() {
+  return spots.filter(s => {
+    const rMatch = curRegion === "all_kr" || s.region === curRegion;
+    const tMatch = curTime === "all" || s.time === curTime;
+    return rMatch && tMatch;
+  });
+}
+
+function renderListOnly() {
+  const listEl = document.getElementById("spot-list");
+  listEl.innerHTML = "";
+  const filtered = getFilteredSpots();
+  filtered.forEach((spot, idx) => {
+    const card = document.createElement("div");
+    card.className = "spot-card" + (idx === 0 ? " selected" : "");
+    card.innerHTML = `
+      <div class="spot-header">
+        <span class="spot-name">${spot.name}</span>
+        <span class="badge" style="background:${spot.color || '#38bdf8'}">${spot.score || '추천'}</span>
+      </div>
+      <div class="spot-desc">${spot.desc}</div>
+    `;
+    card.onclick = () => showDetail(spot);
+    listEl.appendChild(card);
+    if (idx === 0) showDetail(spot);
+  });
+}
+
+function render() {
+  if (!map) return renderListOnly();
+  clearOverlays();
+  const listEl = document.getElementById("spot-list");
+  listEl.innerHTML = "";
+
+  const filtered = getFilteredSpots();
+  document.getElementById("list-header").textContent = `추천 호출 거점 (${filtered.length}곳)`;
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:10px;">선택한 지역·시간대에 등록된 거점이 없습니다. 상단 <b>[+ 거점 추가]</b>로 원하는 위치를 직접 등록해 보세요.</div>';
+    return;
+  }
+
+  filtered.forEach((spot, idx) => {
+    const pos = new kakao.maps.LatLng(spot.lat, spot.lng);
+
+    const circle = new kakao.maps.Circle({
+      center: pos,
+      radius: spot.radius || 450,
+      strokeWeight: 2,
+      strokeColor: spot.color || "#38bdf8",
+      strokeOpacity: 0.9,
+      fillColor: spot.color || "#38bdf8",
+      fillOpacity: 0.24
+    });
+    circle.setMap(map);
+    overlays.push(circle);
+
+    const marker = new kakao.maps.Marker({ position: pos });
+    marker.setMap(map);
+    overlays.push(marker);
+
+    const iwContent = `<div style="padding:8px 10px;color:#0f172a;font-size:12px;line-height:1.4;max-width:240px;"><b>${spot.name}</b><br>${spot.desc}</div>`;
+    const infowindow = new kakao.maps.InfoWindow({ content: iwContent, removable: true });
+
+    const openSpotInfo = () => {
+      if (activeInfoWindow) activeInfoWindow.close();
+      infowindow.open(map, marker);
+      activeInfoWindow = infowindow;
+      showDetail(spot);
+    };
+
+    kakao.maps.event.addListener(marker, "click", openSpotInfo);
+    kakao.maps.event.addListener(circle, "click", openSpotInfo);
+
+    (spot.routes || []).forEach(r => {
+      const path = r.coords.map(pt => new kakao.maps.LatLng(pt[0], pt[1]));
+      const poly = new kakao.maps.Polyline({
+        path, strokeWeight: 5, strokeColor: "#0284c7", strokeOpacity: 0.88, strokeStyle: "shortdash"
+      });
+      poly.setMap(map);
+      overlays.push(poly);
+
+      kakao.maps.event.addListener(poly, "click", (mouseEvent) => {
+        if (activeInfoWindow) activeInfoWindow.close();
+        const routeIw = new kakao.maps.InfoWindow({
+          position: mouseEvent.latLng,
+          content: `<div style="padding:8px 10px;color:#0f172a;font-size:12px;line-height:1.4;"><b>${r.label}</b><br>${r.info}</div>`,
+          removable: true
+        });
+        routeIw.open(map);
+        activeInfoWindow = routeIw;
+      });
+    });
+
+    const card = document.createElement("div");
+    card.className = "spot-card" + (idx === 0 ? " selected" : "");
+    card.innerHTML = `
+      <div class="spot-header">
+        <span class="spot-name">${spot.name}</span>
+        <span class="badge" style="background:${spot.color || '#38bdf8'}">${spot.score || '추천'}</span>
+      </div>
+      <div class="spot-desc">${spot.desc}</div>
+    `;
+    card.onclick = () => {
+      document.querySelectorAll(".spot-card").forEach(c => c.classList.remove("selected"));
+      card.classList.add("selected");
+      map.panTo(pos);
+      if (curRegion === "all_kr") map.setLevel(7);
+      openSpotInfo();
+    };
+    listEl.appendChild(card);
+
+    if (idx === 0) showDetail(spot);
+  });
+}
+
+function showDetail(spot) {
+  document.getElementById("detail-text").innerHTML = `
+    <strong style="color:var(--accent);">${spot.name}</strong><br>
+    • <b>현장 공략:</b> ${spot.tip || "주변 대로변 승강장 대기 추천"}
+  `;
+  const ctx = document.getElementById("destChart").getContext("2d");
+  if (chartInstance) chartInstance.destroy();
+  const r = spot.ratios || [35, 25, 20, 20];
+  chartInstance = new Chart(ctx, {
+    type: "doughnut",
+    data: {
+      labels: ["인근 핵심 주거지", "광역·인접 시군", "교통 허브·공항", "상권 내부 단거리"],
+      datasets: [{ data: r, backgroundColor: ["#38bdf8", "#f59e0b", "#f43f5e", "#10b981"], borderWidth: 0 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: "right", labels: { color: "#94a3b8", font: { size: 11 } } } }
+    }
+  });
+}
+
+document.querySelectorAll("#time-filters button").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll("#time-filters button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    curTime = btn.dataset.time;
+    render();
+  };
+});
+
+function toggleTheme() { document.body.classList.toggle("light"); }
+function openModal() { document.getElementById("modal-bg").style.display = "flex"; }
+function closeModal() { document.getElementById("modal-bg").style.display = "none"; }
+
+function saveSpot() {
+  const name = document.getElementById("m-name").value.trim();
+  if (!name) return alert("거점명을 입력해 주세요.");
+  const center = map ? map.getCenter() : { getLat: () => 37.665, getLng: () => 126.768 };
+  const lat = parseFloat(document.getElementById("m-lat").value) || center.getLat();
+  const lng = parseFloat(document.getElementById("m-lng").value) || center.getLng();
+  const region = document.getElementById("m-region").value;
+  const time = document.getElementById("m-time").value;
+  const tip = document.getElementById("m-tip").value.trim() || "사용자 추가 거점";
+
+  spots.unshift({
+    id: Date.now(), region, name, time, lat, lng,
+    score: "직접추가", color: "#a855f7", radius: 400,
+    desc: tip, tip, ratios: [35, 25, 20, 20], routes: []
+  });
+  localStorage.setItem("kr_taxi_spots_v2", JSON.stringify(spots));
+  closeModal();
+
+  document.getElementById("region-select").value = region;
+  changeRegion(region);
+}
+
+function resetCustom() {
+  if (!confirm("추가한 거점을 모두 지우고 전국 초기 데이터로 되돌릴까요?")) return;
+  spots = [...DEFAULT_SPOTS];
+  localStorage.removeItem("kr_taxi_spots_v2");
+  render();
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(spots, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "korea_taxi_spots_backup.json";
+  a.click();
+}
+
+window.onload = initMap;
+</script>
+</body>
+</html>
